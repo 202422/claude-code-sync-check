@@ -1,0 +1,86 @@
+name: Track v0.1.0 work
+on:
+  push:
+    branches: [tracking/v0.1.0]
+    paths: [.github/workflows/track-v0.1.0.yml]
+permissions:
+  issues: write
+concurrency: track-v0-1-0
+jobs:
+  track:
+    if: github.repository == '202422/claude-code-sync-check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Create missing milestone and issues
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          import json
+          import os
+          import urllib.request
+
+          base = os.environ["GITHUB_API_URL"] + "/repos/" + os.environ["GITHUB_REPOSITORY"]
+
+          def api(path, data=None):
+              req = urllib.request.Request(base + path,
+                  data=json.dumps(data).encode() if data else None,
+                  headers={"Authorization": "Bearer " + os.environ["GITHUB_TOKEN"],
+                           "Accept": "application/vnd.github+json"})
+              with urllib.request.urlopen(req, timeout=20) as response:
+                  return json.load(response)
+
+          def all_pages(resource):
+              page = 1
+              while True:
+                  rows = api(f"/{resource}?state=all&per_page=100&page={page}")
+                  yield from rows
+                  if len(rows) < 100:
+                      return
+                  page += 1
+
+          items = [i for i in all_pages("issues") if "pull_request" not in i]
+          milestone = next((m for m in all_pages("milestones") if m["title"] == "v0.1.0"), None)
+          if milestone is None:
+              milestone = api("/milestones", {"title": "v0.1.0",
+                  "description": "Claude Code shared branch warnings. Verify visible delivery before packaging."})
+
+          def track(key, title, tasks):
+              marker = f"<!-- sync-check:v0.1.0:{key} -->"
+              name = f"[{key}] {title}"
+              existing = next((i for i in items if marker in (i.get("body") or "")
+                               or i["title"].casefold() in (name.casefold(), title.casefold())), None)
+              if existing is None:
+                  existing = api("/issues", {"title": name, "milestone": milestone["number"],
+                      "body": marker + "\n\n" + "\n".join("- [ ] " + t for t in tasks)})
+              print(existing["html_url"])
+              return existing["number"]
+
+          stories = [
+              ("US1.1", "Verify visible warnings on startup and resume", [
+                  "Test a fixed synchronous warning on startup and two resumes in isolated Claude Code settings on Linux or WSL with Bash.",
+                  "After visible delivery succeeds, repeat with a stale branch, clean check, slow remote and inaccessible remote. Verify silence for clean checks and failures, and no automatic updates.",
+                  "Record version, OS, shell, visibility, hook duration and added wait separately. Obtain Harold’s verification."]),
+              ("US1.2", "Check shared branches on every eligible session", [
+                  "Compare develop, dev, main and master against confirmed same-name remote branches, even on a feature branch. Prefer origin.",
+                  "Verify two same-day fetches for current, ahead-only and zero-pair histories. Detect a push after a clean check.",
+                  "Test deleted branches and custom refspecs. Preserve local tips, index and files."]),
+              ("US1.3", "Suggest safe updates without executing them", [
+                  "Show one ordered warning with counts and Bash-safe guidance.",
+                  "Suggest only verified fast-forwards. Require inspection for divergence, unsafe checkouts and other worktrees."]),
+              ("US1.4", "Honor manual skip across worktrees", [
+                  "Show a quoted manual skip command. The hook only reads the shared date file.",
+                  "Verify no network access after a skip and automatic resumption on the next local day."]),
+              ("US1.5", "Keep sessions usable when checks fail", [
+                  "Enforce a shared deadline under 15 seconds, with five seconds for fetch and three per other Git call.",
+                  "Verify quiet exit zero and retry after failures, with no partial warnings, credential prompts, telemetry or sensitive diagnostics."]),
+              ("Review", "Resolve User Stories review findings", [
+                  "R-01: Explicitly cover clean, slow and inaccessible remote trials in Claude Code with timing and no automatic action.",
+                  "R-02: Link NFR4 to US1.5 in the story and traceability table."])
+          ]
+          links = [f"#{track(*story)}" for story in stories]
+          track("v0.1.0", "Track the warning delivery proof of concept",
+                ["Approve user stories after reviewing outstanding findings", *links,
+                 "Complete code generation and link pull requests to their issues",
+                 "Run build and tests and record Harold’s real installation results"])
