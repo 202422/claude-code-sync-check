@@ -22,7 +22,7 @@ Deliver one Python 3 core using only the standard library and one Claude Code ad
 Sync check — develop is 4 commits behind origin/develop. Suggested update: `git fetch origin develop:develop` (skip today: `date +%F > '/work/app/.git/claude-daily-sync-check'`)
 ```
 
-This is illustrative output. The hook displays both actions and executes neither. If Harold ignores it, the next eligible session checks again. After he updates the branch, the next successful check can mark the day complete. If he skips, the hook stays quiet in every worktree until tomorrow.
+This is illustrative output. The hook displays both actions and executes neither. If Harold ignores it, the next eligible session checks again. After he updates the branch, clean checks stay silent and every eligible startup or resume checks again. If he skips, the hook stays quiet in every worktree until tomorrow.
 
 Automatic synchronization, feature-branch comparisons, file overlap analysis, conflict prediction and a separate Claude Skill are outside v0.1.0.
 
@@ -36,7 +36,7 @@ Keep these decisions in effect unless Harold explicitly approves a change. The i
 | Agent support | Claude Code is the reference integration. Codex CLI, Gemini CLI and Cursor are future candidates. Verify each against current official documentation and a real installation. |
 | Scope | Register globally in the agent’s user settings. For Claude Code, use `~/.claude/settings.json`. The hook applies across repositories. |
 | Branches | Compare local `develop`, `dev`, `main` and `master` with the same names on the chosen remote, only where both exist. The checked-out branch does not determine this list. |
-| Day complete | Record success only after a successful fetch and a complete check showing no shared branch missing remote commits. |
+| Check frequency | Fetch on every eligible startup and resume, even after a clean check earlier that day. Only a manual skip suppresses checks until tomorrow. |
 | While behind | Warn on every eligible startup or resume until the branches are current or the user skips. No warning limit. |
 | Skip today | Writing today’s local date to the shared state file silences checks until tomorrow. |
 | Remote | Prefer `origin`, otherwise use the first remote returned by Git. Skip quietly if none exists. |
@@ -80,7 +80,7 @@ Read `<git-common-dir>/claude-daily-sync-check`. The filename stays stable so wo
 - Compare only remote branches confirmed by this check. A deleted remote branch can leave a stale tracking ref. A failed or incomplete fetch cannot establish freshness.
 - Invoke Git with argument arrays. Treat remote names, paths and Git output as data. Never evaluate them as shell instructions or copy raw diagnostics into agent context.
 
-**Trust boundary.** The hook can download Git objects, update remote-tracking refs and Git metadata, and write its date file. It must leave local branch tips, the index and working files untouched. It never runs a pull, merge, rebase, reset, checkout or suggested update. No telemetry. Keep credentials, remote URLs, repository contents and raw Git output out of logs, state and messages.
+**Trust boundary.** The hook can download Git objects and update remote-tracking refs and Git metadata. It only reads the manual skip file. It must leave local branch tips, the index and working files untouched. It never runs a pull, merge, rebase, reset, checkout or suggested update. No telemetry. Keep credentials, remote URLs, repository contents and raw Git output out of logs, state and messages.
 
 ### 5.3 Classify each pair
 
@@ -113,20 +113,21 @@ Commands are examples for human review only. Use the actual remote and branch, q
 
 | Result | Output | Date file |
 | --- | --- | --- |
-| Already done or explicitly skipped today | Silent | Unchanged |
-| All comparable branches current or ahead after a successful fetch | Silent | Write today’s date atomically |
+| Explicitly skipped today | Silent | Unchanged |
+| At least one matching pair, all current or ahead after a successful fetch and complete check | Silent | Unchanged. Check again next session, even on the same day. |
+| Successful fetch confirms no matching pairs | Silent | Unchanged. Check again next session, even on the same day. |
 | Any behind or diverged | One warning | Unchanged |
 | No repository, no remote, error or timeout | Silent | Unchanged |
 
-If a successful fetch confirms there are no matching pairs, skip all branches and record the day as complete. If Git cannot establish whether a pair exists, treat the check as incomplete and leave the date unchanged.
+If Git cannot establish whether a pair exists, treat the check as incomplete and leave the date unchanged.
 
-A completed check suppresses later checks that day, even if someone pushes new commits afterward. A silent hook does not prove the repository is current. It can also mean the check was skipped or unavailable.
+A new push after a clean check can trigger a warning on the next startup or resume that day. A silent hook does not prove the repository is current. It can also mean the check was skipped or unavailable.
 
 ## 6. Implementation boundaries
 
 | Component | Responsibility |
 | --- | --- |
-| `core/daily-sync-check.py` | A single Python 3 script. Discover Git state, fetch, compare, decide, maintain the date and return a structured result. Keep Claude-specific JSON and UI wording outside the core. |
+| `core/daily-sync-check.py` | A single Python 3 script. Discover Git state, fetch, compare, decide, read the manual skip date and return a structured result. Keep Claude-specific JSON and UI wording outside the core. |
 | `adapters/claude-code/` | Register the hook, call the core and render its result for Claude Code. Own shell-specific suggestions and quoting. |
 | `tests/` | Use isolated temporary repositories, local test remotes, temporary home directories and disposable settings. Build fixture histories independently of the hook. Never execute a suggested update in tests or automated examples. |
 | `docs/DESIGN.md` | Keep the approved brief, safety decisions and verification notes here. |
@@ -143,7 +144,7 @@ Only install adapters the user selects. Before writing or changing an adapter, r
 
 - [ ] Test equal, ahead, behind, diverged, mixed results, absent local or remote refs, deleted remote branches and a feature branch checked out during the check.
 - [ ] Test `origin`, fallback remote, no remote, missing Git, non-repository, denied credentials, offline operation, timeout, malformed output and a partial comparison failure.
-- [ ] Verify a repeated warning, a clean recheck after an external update, today’s date, manual skip, rollover to tomorrow, nested directories and shared worktree state.
+- [ ] Verify a repeated warning, two same-day fetches for equal, ahead-only and zero-pair histories, detection of a new push after a clean check, a clean recheck after an external update, today’s date, manual skip, rollover to tomorrow, nested directories and shared worktree state.
 - [ ] Verify dirty and linked worktrees, custom fetch refspecs, shell quoting, spaces in paths and limited console encodings. Confirm local branch tips, index and working files remain unchanged.
 - [ ] Test generated settings, JSON output, duplicate installation, reversible uninstall and preservation of unrelated settings. Never touch a developer’s real repositories or agent configuration in automated tests.
 - [ ] Run the suite locally and in GitHub Actions on Linux, macOS and Windows. Distinguish passing Python tests from a verified Claude Code installation on each platform.
@@ -174,9 +175,22 @@ Automated validation only checks eligibility and form details. The maintainer de
 
 | Version | Scope |
 | --- | --- |
-| v0.2.0 | Global settings with per-repository overrides for branches, remote, fetch timeout and skip behavior. Add temporary disablement. Preserve v0.1.0 defaults. |
+| v0.2.0 | Global settings with per-repository overrides for check frequency, branches, remote, fetch timeout and skip behavior. Add temporary disablement. Preserve v0.1.0 defaults. |
 | v0.3.0 | Consider Codex CLI and Gemini CLI adapters. Verify each agent’s event, configuration, trust steps, output and uninstall on a real installation before claiming support. |
 | v0.4.0 | Add Cursor only if its official documentation and a real installation confirm a suitable event. Otherwise document the gap. |
 | v0.5.0 | Explore plugin packaging and an optional on-demand `/sync-status` command where supported. |
 
-Revisit the repository name and shared state filename when a second adapter ships. Document any migration that would reset a completed check. Keep file overlap analysis opt-in if demand warrants it. Defer a tooling bundle until there are multiple useful tools to share.
+### Proposed check frequency options for v0.2.0
+
+| Setting | Behavior |
+| --- | --- |
+| `every-session` (default) | Check on every eligible startup and resume. |
+| `daily` | After a successful clean check, wait until the next local day. |
+| `interval` | After a successful clean check, wait a configurable number of hours before checking again on an eligible startup or resume. |
+| `disabled` | Suspend automatic checks until re-enabled. |
+
+In every enabled mode, warn again on each eligible startup or resume while a branch is behind or diverged. “Skip today” silences checks across worktrees until tomorrow.
+
+### Future compatibility
+
+Revisit the repository name and shared state filename when a second adapter ships. Document any migration that would cancel a manual skip. Keep file overlap analysis opt-in if demand warrants it. Defer a tooling bundle until there are multiple useful tools to share.

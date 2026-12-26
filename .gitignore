@@ -27,3 +27,5 @@ aidlc/diagnostics/
 .aidlc/worktree-meta.json
 .aidlc/base-source-listing.tsv
 # END AI-DLC:gitignore
+
+/aidlc/spaces/default/intents/261220-warning-delivery/ideation/intent-capture/intent-capture-questions.md
