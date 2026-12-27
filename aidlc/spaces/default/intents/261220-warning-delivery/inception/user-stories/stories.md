@@ -46,7 +46,7 @@ As a developer, I want one manual skip to cover all worktrees, so that I can def
 
 As a developer, I want failed checks to end quietly and promptly, so that I can continue working and retry next session.
 
-**Must Have** · FR3, FR4, NFR1, NFR2, NFR3 · Test with simulated failures independently of live delivery.
+**Must Have** · FR3, FR4, NFR1, NFR2, NFR3, NFR4 · Test with simulated failures independently of live delivery.
 
 - **AC1.5.1** Under a 15-second outer timeout, enforce a shorter overall deadline including subprocess cleanup. Limit fetch to five seconds and other Git calls to three seconds each, always capped by remaining time. Verify slow and inaccessible remotes let the session proceed.
 - **AC1.5.2** For missing Git, denied credentials, timeouts, malformed Git output, partial comparison failure and unreadable, malformed or future skip dates, exit zero with empty stdout and stderr. Discard partial warnings, preserve state and retry next eligible session.
